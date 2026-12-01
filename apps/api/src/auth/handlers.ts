@@ -2,14 +2,14 @@
 // Web は BFF(この API)を通る。iOS は端末から Cognito に直接つなぐので、ここは通らない
 // (PostConfirmation のトリガーだけは、iOS でサインアップした人にも動く)。
 // SAM の template.yaml への登録(関数、HttpApi のルート、トリガー)は、本実装で行う。
-import { Effect, Layer, Schema } from "effect";
 import {
   ConfirmSignUpRequest,
   InvalidRequest,
   ResendConfirmationCodeRequest,
   SignUpRequest,
   type UserId,
-} from "./domain";
+} from "@postism/auth";
+import { Effect, Layer, Schema } from "effect";
 import { CognitoGateway, EventStore } from "./services";
 import { confirmSignUp, recordSignedUp, resendConfirmationCode, signUp } from "./usecases";
 
@@ -43,6 +43,7 @@ export const signUpHandler = (event: HttpEvent): Promise<HttpResult> =>
     return yield* Effect.die("TODO: 成功の応答にする");
   }).pipe(
     // 4. エラーを HTTP の応答にする(400、409、429、503 など。メールが登録済みかを推測されにくい応答にする)。
+    //    未確認のユーザーと同じメールだったときは、送り直した結果を成功として返す(ユースケースの中で処理する)。
     Effect.catch(() => Effect.die("TODO: エラーを HTTP の応答にする")),
     Effect.provide(AuthLive),
     Effect.runPromise,
@@ -87,21 +88,24 @@ export const resendConfirmationCodeHandler = (event: HttpEvent): Promise<HttpRes
   );
 
 /**
- * Cognito の PostConfirmation のトリガー。メールの確認が済んだときに呼ばれ、SignedUp イベントを残す。
- * 失敗すると Cognito の確認自体が失敗するので、保存の失敗は記録して、確認は通す(本実装で決める)。
+ * Cognito の PostConfirmation のトリガー。確認コードでの確認が済んだ直後に、Cognito が自動で呼ぶ。
+ * 0026 の「サインアップされた」イベントを DynamoDB に書く。iOS は BFF を通らないので、
+ * Web と iOS の両方で必ず通るのはここだけになる。
+ * Cognito の決まり:トリガーがエラーを返すと確認の操作も失敗する。5秒以内に応答しないとやり直すことがある。
+ * 書き込みに失敗したとき、確認を失敗させるか、記録して通すかは、dev で挙動を確かめて決める(下の案は後者)。
  */
 export const onPostConfirmation = (event: PostConfirmationEvent): Promise<PostConfirmationEvent> =>
   Effect.gen(function* () {
-    // 1. サインアップの確認のときだけ動く(パスワードの再設定の確認では何もしない)。
+    // 1. サインアップの確認のときだけ動く(パスワードの再設定の確認でも呼ばれるが、何もしない)。
     if (event.triggerSource !== "PostConfirmation_ConfirmSignUp") return event;
     // 2. sub を取り出す。
     const userId: UserId = yield* Effect.die("TODO: userAttributes から sub を取り出す");
-    // 3. イベントを残す。
+    // 3. SignedUp イベントを書く。
     yield* recordSignedUp({ userId, confirmedAt: new Date() });
     // 4. 入力をそのまま返す(Cognito のトリガーの決まり)。
     return event;
   }).pipe(
-    Effect.catch(() => Effect.die("TODO: 保存の失敗を記録し、確認は通す")),
+    Effect.catch(() => Effect.die("TODO: 書き込みの失敗を記録し、確認は通す(案。dev で確かめて決める)")),
     Effect.provide(AuthLive),
     Effect.runPromise,
   );

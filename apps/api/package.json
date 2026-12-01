@@ -18,6 +18,7 @@
   "dependencies": {
     "@effect-aws/client-dynamodb": "^2.0.0",
     "@effect-aws/dynamodb": "^2.0.0",
-    "effect": "^4.1.6"
+    "effect": "^4.1.6",
+    "@postism/auth": "workspace:*"
   }
 }

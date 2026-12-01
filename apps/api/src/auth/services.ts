@@ -1,6 +1,5 @@
 // ログイン:単位1のサービス(リポジトリ)のインターフェース。スケルトン。
 // 実装(Cognito の SDK、DynamoDB)は本実装で作る。ローカルと dev の違いは、実装の側に閉じ込める。
-import { Context, type Effect } from "effect";
 import type {
   AuthProviderUnavailable,
   CodeExpired,
@@ -11,8 +10,10 @@ import type {
   PasswordRejected,
   SignedUp,
   SignUpResult,
+  SignUpStatus,
   TooManyAttempts,
-} from "./domain";
+} from "@postism/auth";
+import { Context, type Effect } from "effect";
 
 /** Cognito への入り口(BFF から使う)。 */
 export class CognitoGateway extends Context.Service<
@@ -29,6 +30,11 @@ export class CognitoGateway extends Context.Service<
     readonly resendConfirmationCode: (input: {
       readonly email: Email;
     }) => Effect.Effect<SignUpResult, TooManyAttempts | AuthProviderUnavailable>;
+    /**
+     * 同じメールのユーザーの状態を確かめる(管理者の操作。BFF の実行ロールに権限が要る)。
+     * 確認が済んでいないユーザーと同じメールでサインアップされたときに使う。
+     */
+    readonly getSignUpStatus: (input: { readonly email: Email }) => Effect.Effect<SignUpStatus, AuthProviderUnavailable>;
   }
 >()("postism/auth/CognitoGateway") {}
 

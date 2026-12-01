@@ -18,6 +18,7 @@
       "dependencies": {
         "@effect-aws/client-dynamodb": "^2.0.0",
         "@effect-aws/dynamodb": "^2.0.0",
+        "@postism/auth": "workspace:*",
         "effect": "^4.1.6",
       },
       "devDependencies": {
@@ -30,6 +31,8 @@
       "version": "0.0.0",
       "dependencies": {
         "@expo/metro-runtime": "~58.0.17",
+        "@postism/auth": "workspace:*",
+        "effect": "^4.1.6",
         "expo": "~58.0.26",
         "expo-status-bar": "~58.0.5",
         "react": "19.3.0",
@@ -40,6 +43,12 @@
       "devDependencies": {
         "@types/react": "~19.3.0",
         "typescript": "~6.0.3",
+      },
+    },
+    "packages/auth": {
+      "name": "@postism/auth",
+      "dependencies": {
+        "effect": "^4.1.6",
       },
     },
     "sandbox/smoke/api": {
@@ -371,6 +380,8 @@
     "@oxc-project/types": ["@oxc-project/types@0.156.0", "", {}, "sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw=="],
 
     "@postism/api": ["@postism/api@workspace:apps/api"],
+
+    "@postism/auth": ["@postism/auth@workspace:packages/auth"],
 
     "@postism/client": ["@postism/client@workspace:apps/client"],
 

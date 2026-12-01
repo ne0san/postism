@@ -1,8 +1,8 @@
-// ログイン:単位1(サインアップとメールの確認コード)の型。スケルトン。
-// 入出力、エンティティ(イベント)、エラーだけを置く。処理は usecases.ts。
-import { Data, Schema } from "effect";
+// ログイン:単位1(サインアップとメールの確認コード)の型と、入力の確かめ方。スケルトン。
+// API(BFF)とクライアント(iOS、Web)で共有する。規則(パスワードの長さ、メールのそろえ方)を両方で同じにするため。
+import { Data, Effect, Schema } from "effect";
 
-/** パスワードの最小の長さ(ユーザープールの設定と同じ。cognito-local は効かせないので、アプリでも確かめる)。 */
+/** パスワードの最小の長さ。ユーザープールの設定と同じ値。cognito-local はこの規則を効かせないので、アプリでも確かめる。 */
 export const MIN_PASSWORD_LENGTH = 12;
 
 /** 小文字にそろえ、形を確かめたメールアドレス。 */
@@ -20,9 +20,9 @@ export const SignUpRequest = Schema.Struct({
 export type SignUpRequest = typeof SignUpRequest.Type;
 
 export type SignUpResult = {
-  /** 確認コードの入力が要るか(ふつうは true)。 */
+  /** 確認コードの入力が要るか。ふつうは true。 */
   readonly confirmationRequired: boolean;
-  /** 確認コードの送り先(伏せ字。例:t***@e***)。 */
+  /** 確認コードの送り先(一部を伏せた形。例:t***@e***)。 */
   readonly codeDeliveryDestination?: string;
 };
 
@@ -37,13 +37,16 @@ export const ResendConfirmationCodeRequest = Schema.Struct({
 });
 export type ResendConfirmationCodeRequest = typeof ResendConfirmationCodeRequest.Type;
 
+/** 同じメールのユーザーの状態。BFF だけが管理者の操作で確かめられる。 */
+export type SignUpStatus = "not-found" | "unconfirmed" | "confirmed";
+
 // ---- イベント(0026 の「サインアップされた」) ----
 
 export const SignedUp = Schema.Struct({
   /** イベント ID(ULID)。 */
   eventId: Schema.String,
   type: Schema.Literal("SignedUp"),
-  /** 日時(ISO 8601)。メールの確認が済んだ時点。 */
+  /** メールの確認が済んだ日時(ISO 8601)。 */
   occurredAt: Schema.String,
   /** 持ち主のユーザー ID(Cognito の sub)。 */
   userId: Schema.String,
@@ -61,15 +64,27 @@ export class InvalidEmail extends Data.TaggedError("InvalidEmail")<{}> {}
 export class PasswordTooShort extends Data.TaggedError("PasswordTooShort")<{ readonly minLength: number }> {}
 /** Cognito がパスワードを受け付けなかった(規則の違反など)。 */
 export class PasswordRejected extends Data.TaggedError("PasswordRejected")<{}> {}
-/** メールアドレスが登録済み。 */
+/** メールアドレスが登録済み(確認済みのユーザー。iOS では未確認のユーザーとの区別がつかない)。 */
 export class EmailAlreadyRegistered extends Data.TaggedError("EmailAlreadyRegistered")<{}> {}
 /** 確認コードが違う。 */
 export class CodeMismatch extends Data.TaggedError("CodeMismatch")<{}> {}
-/** 確認コードの期限が切れた。 */
+/** 確認コードの期限(24時間)が切れた。 */
 export class CodeExpired extends Data.TaggedError("CodeExpired")<{}> {}
 /** 試行が多すぎる(Cognito の制限)。 */
 export class TooManyAttempts extends Data.TaggedError("TooManyAttempts")<{}> {}
-/** Cognito に届かない、想定外の応答。 */
+/** Cognito に届かない、または想定外の応答が返った。 */
 export class AuthProviderUnavailable extends Data.TaggedError("AuthProviderUnavailable")<{ readonly cause: unknown }> {}
 /** イベントの保存先に届かない。 */
 export class EventStoreUnavailable extends Data.TaggedError("EventStoreUnavailable")<{ readonly cause: unknown }> {}
+
+// ---- 入力の確かめ方 ----
+
+/** メールアドレスを小文字にそろえ、形を確かめる。 */
+export const normalizeEmail = (raw: string): Effect.Effect<Email, InvalidEmail> =>
+  // TODO: 前後の空白を除き、小文字にそろえ、形を確かめる(0027 の「正規化を保存時と検索時でそろえる」と同じ規則にする)。
+  Effect.die(`TODO: normalizeEmail(${raw.length})`);
+
+/** パスワードの長さを確かめる。 */
+export const checkPassword = (password: string): Effect.Effect<void, PasswordTooShort> =>
+  // TODO: MIN_PASSWORD_LENGTH 未満なら PasswordTooShort。
+  Effect.die(`TODO: checkPassword(${password.length})`);
