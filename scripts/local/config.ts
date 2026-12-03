@@ -40,10 +40,10 @@ export const USER_POOL_SETTINGS = {
   Policies: {
     PasswordPolicy: {
       MinimumLength: 12,
-      RequireLowercase: false,
-      RequireUppercase: false,
-      RequireNumbers: false,
-      RequireSymbols: false,
+      RequireLowercase: true,
+      RequireUppercase: true,
+      RequireNumbers: true,
+      RequireSymbols: true,
       TemporaryPasswordValidityDays: 7,
     },
   },

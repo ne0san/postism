@@ -2,18 +2,15 @@
  * @file
  * @summary サインアップ受付のワークフロー
  * @description
- * 1. 入力を検証する
- * 2. Cognito に利用者を作る
- * 3. 確認コードの送り先を返す
- *
- * Web(BFF)からのサインアップだけがここを通る。iOS は端末から Cognito に直接つなぐ。
+ * Web(BFF)からのサインアップを受け付ける。iOS は端末から Cognito に直接つなぐので、ここを通らない。
  */
 import {
-  type AuthProviderUnavailable,
+  type AuthProviderUnavailableError,
   decodeSignUpInput,
-  type EmailAlreadyRegistered,
+  type Email,
+  type EmailAlreadyRegisteredError,
   type SignUpResult,
-  type TooManyAttempts,
+  type TooManyAttemptsError,
 } from "@postism/auth";
 import { Effect } from "effect";
 import { CognitoGateway } from "../services";
@@ -29,21 +26,24 @@ import { CognitoGateway } from "../services";
  * Cognito は未確認のユーザーにも登録済みのエラーを返すため、状態を確かめてから扱いを分ける。
  * 確認済みの場合は、登録済みのエラーのまま返す。
  */
-export const signUpWorkflow = (input: { readonly email: string; readonly password: string }) =>
-  decodeSignUpInput(input).pipe(
-    Effect.flatMap(({ email, password }) =>
-      CognitoGateway.use((cognito) =>
-        cognito.createUser({ email, password }).pipe(
-          // 未確認のまま残っている同じメールなら、作り直さずに確認コードを送り直す
-          Effect.catchTag("EmailAlreadyRegistered", (alreadyRegistered) =>
-            cognito.getSignUpStatus({ email }).pipe(
-              Effect.flatMap(
-                (status): Effect.Effect<SignUpResult, EmailAlreadyRegistered | TooManyAttempts | AuthProviderUnavailable> =>
-                  status === "unconfirmed" ? cognito.resendConfirmationCode({ email }) : Effect.fail(alreadyRegistered),
-              ),
-            ),
-          ),
-        ),
+export const signUpWorkflow = Effect.fn("signUpWorkflow")(function* (input: {
+  readonly email: string;
+  readonly password: string;
+}) {
+  const cognito = yield* CognitoGateway;
+
+  /** 登録済みのエラーのとき、未確認のユーザーなら確認コードを送り直し、確認済みならエラーのまま返す。 */
+  const resendIfUnconfirmed = (email: Email) => (alreadyRegistered: EmailAlreadyRegisteredError) =>
+    cognito.getSignUpStatus({ email }).pipe(
+      Effect.flatMap(
+        (status): Effect.Effect<SignUpResult, EmailAlreadyRegisteredError | TooManyAttemptsError | AuthProviderUnavailableError> =>
+          status === "unconfirmed" ? cognito.resendConfirmationCode({ email }) : Effect.fail(alreadyRegistered),
       ),
+    );
+
+  return yield* decodeSignUpInput(input).pipe(
+    Effect.flatMap(({ email, password }) =>
+      cognito.createUser({ email, password }).pipe(Effect.catchTag("EmailAlreadyRegisteredError", resendIfUnconfirmed(email))),
     ),
   );
+});

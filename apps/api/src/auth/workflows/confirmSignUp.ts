@@ -2,10 +2,8 @@
  * @file
  * @summary 確認コード確認のワークフロー
  * @description
- * 1. 入力を検証する
- * 2. メールに届いた確認コードを Cognito で確かめる
- *
- * 確認が済むと、Cognito が PostConfirmation のトリガーを呼び、サインアップ記録のワークフローが動く。
+ * メールに届いた確認コードで、利用者を確認済みにする。確認が済むと、Cognito が PostConfirmation のトリガーを呼び、
+ * サインアップ記録のワークフローが動く。
  */
 import { decodeConfirmSignUpInput } from "@postism/auth";
 import { Effect } from "effect";
@@ -19,7 +17,12 @@ import { CognitoGateway } from "../services";
  *
  * 確認コードは、サインアップのときに Cognito がメールで送ったもの。有効期限は24時間。
  */
-export const confirmSignUpWorkflow = (input: { readonly email: string; readonly code: string }) =>
-  decodeConfirmSignUpInput(input).pipe(
-    Effect.flatMap(({ email, code }) => CognitoGateway.use((cognito) => cognito.confirmUser({ email, code }))),
+export const confirmSignUpWorkflow = Effect.fn("confirmSignUpWorkflow")(function* (input: {
+  readonly email: string;
+  readonly code: string;
+}) {
+  const cognito = yield* CognitoGateway;
+  return yield* decodeConfirmSignUpInput(input).pipe(
+    Effect.flatMap(({ email, code }) => cognito.confirmUser({ email, code })),
   );
+});

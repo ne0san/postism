@@ -2,9 +2,8 @@
  * @file
  * @summary サインアップの Lambda の入口
  * @description
- * 1. API Gateway の要求を受け取り、本文を読んでワークフローに渡し、結果を HTTP の応答にして返す
- * 2. Cognito の PostConfirmation のトリガーを受け取り、サインアップ記録のワークフローに渡す
- *
+ * API Gateway の要求を受けてワークフローに渡し、結果を HTTP の応答にして返す関数と、
+ * Cognito の PostConfirmation のトリガーを受けてサインアップ記録のワークフローに渡す関数を置く。
  * HTTP の入口は Web(BFF)の要求だけが通る。iOS は端末から Cognito に直接つなぐ。
  * SAM の template.yaml への登録(関数、HttpApi のルート、トリガー)は、本実装で行う。
  */
@@ -32,14 +31,13 @@ import { signUpWorkflow } from "./workflows/signUp";
  * 3. 結果を HTTP の応答にする(成功は 201 と確認コードの送り先)
  */
 export const signUpHandler = (event: HttpEvent): Promise<HttpResult> =>
-  readBody(event, SignUpBody).pipe(
-    Effect.flatMap(signUpWorkflow),
-    Effect.result,
-    Effect.flatMap((result) =>
-      toHttpResponse(result, { statusCode: 201, body: (r) => ({ codeDeliveryDestination: r.codeDeliveryDestination }) }),
-    ),
-    Effect.provide(AuthLive),
-    Effect.runPromise,
+  Effect.runPromise(
+    Effect.fn("signUpHandler")(function* () {
+      return yield* readBody(event, SignUpBody).pipe(
+        Effect.flatMap(signUpWorkflow),
+        toHttpResponse({ statusCode: 201, body: (r) => ({ codeDeliveryDestination: r.codeDeliveryDestination }) }),
+      );
+    })().pipe(Effect.provide(AuthLive)),
   );
 
 /**
@@ -50,12 +48,13 @@ export const signUpHandler = (event: HttpEvent): Promise<HttpResult> =>
  * 3. 結果を HTTP の応答にする(成功は 204)
  */
 export const confirmSignUpHandler = (event: HttpEvent): Promise<HttpResult> =>
-  readBody(event, ConfirmSignUpBody).pipe(
-    Effect.flatMap(confirmSignUpWorkflow),
-    Effect.result,
-    Effect.flatMap((result) => toHttpResponse(result, { statusCode: 204 })),
-    Effect.provide(AuthLive),
-    Effect.runPromise,
+  Effect.runPromise(
+    Effect.fn("confirmSignUpHandler")(function* () {
+      return yield* readBody(event, ConfirmSignUpBody).pipe(
+        Effect.flatMap(confirmSignUpWorkflow),
+        toHttpResponse({ statusCode: 204 }),
+      );
+    })().pipe(Effect.provide(AuthLive)),
   );
 
 /**
@@ -66,14 +65,13 @@ export const confirmSignUpHandler = (event: HttpEvent): Promise<HttpResult> =>
  * 3. 結果を HTTP の応答にする(成功は 202 と確認コードの送り先)
  */
 export const resendConfirmationCodeHandler = (event: HttpEvent): Promise<HttpResult> =>
-  readBody(event, ResendConfirmationCodeBody).pipe(
-    Effect.flatMap(resendConfirmationCodeWorkflow),
-    Effect.result,
-    Effect.flatMap((result) =>
-      toHttpResponse(result, { statusCode: 202, body: (r) => ({ codeDeliveryDestination: r.codeDeliveryDestination }) }),
-    ),
-    Effect.provide(AuthLive),
-    Effect.runPromise,
+  Effect.runPromise(
+    Effect.fn("resendConfirmationCodeHandler")(function* () {
+      return yield* readBody(event, ResendConfirmationCodeBody).pipe(
+        Effect.flatMap(resendConfirmationCodeWorkflow),
+        toHttpResponse({ statusCode: 202, body: (r) => ({ codeDeliveryDestination: r.codeDeliveryDestination }) }),
+      );
+    })().pipe(Effect.provide(AuthLive)),
   );
 
 /**
@@ -97,10 +95,12 @@ type PostConfirmationEvent = {
  * 確認を失敗させるかどうかは、dev で Cognito の挙動を確かめてから決める。
  */
 export const onPostConfirmation = (event: PostConfirmationEvent): Promise<PostConfirmationEvent> =>
-  (event.triggerSource === "PostConfirmation_ConfirmSignUp"
-    ? recordSignedUpWorkflow({ sub: event.request.userAttributes.sub, confirmedAt: new Date() }).pipe(
+  Effect.runPromise(
+    Effect.fn("onPostConfirmation")(function* () {
+      if (event.triggerSource !== "PostConfirmation_ConfirmSignUp") return event;
+      return yield* recordSignedUpWorkflow({ sub: event.request.userAttributes.sub, confirmedAt: new Date() }).pipe(
         Effect.catch((error) => Effect.die(`TODO: 書き込みの失敗を記録する(${error._tag})`)),
         Effect.as(event),
-      )
-    : Effect.succeed(event)
-  ).pipe(Effect.provide(AuthLive), Effect.runPromise);
+      );
+    })().pipe(Effect.provide(AuthLive)),
+  );

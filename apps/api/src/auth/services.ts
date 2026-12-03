@@ -2,27 +2,24 @@
  * @file
  * @summary サインアップのワークフローが使うサービスの定義
  * @description
- * 1. Cognito への入り口(CognitoGateway)を定める
- * 2. イベントの保存先(EventStore)を定める
- * 3. イベント ID の発行(EventIdGenerator)を定める
- *
+ * Cognito への入り口(CognitoGateway)、イベントの保存先(EventStore)、イベント ID の発行(EventIdGenerator)を定める。
  * ここではシグネチャだけを定め、実装(Cognito の SDK、DynamoDB)は Layer として別に作る。
  * ローカル(cognito-local)と dev の違いは、実装の側に閉じ込める。
  */
 import type {
-  AuthProviderUnavailable,
-  CodeExpired,
-  CodeMismatch,
+  AuthProviderUnavailableError,
+  CodeExpiredError,
+  CodeMismatchError,
   ConfirmationCode,
   Email,
-  EmailAlreadyRegistered,
-  EventStoreUnavailable,
+  EmailAlreadyRegisteredError,
+  EventStoreUnavailableError,
   Password,
-  PasswordRejected,
+  PasswordRejectedError,
   SignedUp,
   SignUpResult,
   SignUpStatus,
-  TooManyAttempts,
+  TooManyAttemptsError,
 } from "@postism/auth";
 import { Context, type Effect } from "effect";
 
@@ -45,7 +42,7 @@ export class CognitoGateway extends Context.Service<
     readonly createUser: (input: {
       readonly email: Email;
       readonly password: Password;
-    }) => Effect.Effect<SignUpResult, EmailAlreadyRegistered | PasswordRejected | TooManyAttempts | AuthProviderUnavailable>;
+    }) => Effect.Effect<SignUpResult, EmailAlreadyRegisteredError | PasswordRejectedError | TooManyAttemptsError | AuthProviderUnavailableError>;
 
     /**
      * @summary 確認コードによる利用者の確認
@@ -58,7 +55,7 @@ export class CognitoGateway extends Context.Service<
     readonly confirmUser: (input: {
       readonly email: Email;
       readonly code: ConfirmationCode;
-    }) => Effect.Effect<void, CodeMismatch | CodeExpired | TooManyAttempts | AuthProviderUnavailable>;
+    }) => Effect.Effect<void, CodeMismatchError | CodeExpiredError | TooManyAttemptsError | AuthProviderUnavailableError>;
 
     /**
      * @summary 確認コードの再送
@@ -70,7 +67,7 @@ export class CognitoGateway extends Context.Service<
      */
     readonly resendConfirmationCode: (input: {
       readonly email: Email;
-    }) => Effect.Effect<SignUpResult, TooManyAttempts | AuthProviderUnavailable>;
+    }) => Effect.Effect<SignUpResult, TooManyAttemptsError | AuthProviderUnavailableError>;
 
     /**
      * @summary 同じメールのユーザーの状態の確認
@@ -80,7 +77,7 @@ export class CognitoGateway extends Context.Service<
      *
      * BFF の実行ロールに、管理者の操作の権限が要る。
      */
-    readonly getSignUpStatus: (input: { readonly email: Email }) => Effect.Effect<SignUpStatus, AuthProviderUnavailable>;
+    readonly getSignUpStatus: (input: { readonly email: Email }) => Effect.Effect<SignUpStatus, AuthProviderUnavailableError>;
   }
 >()("postism/auth/CognitoGateway") {}
 
@@ -103,7 +100,7 @@ export class EventStore extends Context.Service<
     readonly appendOnce: (input: {
       readonly event: SignedUp;
       readonly idempotencyKey: string;
-    }) => Effect.Effect<"appended" | "already-exists", EventStoreUnavailable>;
+    }) => Effect.Effect<"appended" | "already-exists", EventStoreUnavailableError>;
   }
 >()("postism/auth/EventStore") {}
 
@@ -118,9 +115,7 @@ export class EventIdGenerator extends Context.Service<
     /**
      * @summary 新しいイベント ID
      * @description
-     * 1. ULID を1つ発行する
-     *
-     * テストで固定の ID に差し替えられるよう、サービスにしている。
+     * ULID を1つ発行する。テストで固定の ID に差し替えられるよう、サービスにしている。
      */
     readonly next: Effect.Effect<string>;
   }

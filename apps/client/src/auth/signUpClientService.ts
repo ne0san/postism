@@ -2,23 +2,22 @@
  * @file
  * @summary サインアップの通信窓口の定義
  * @description
- * 1. 画面のワークフローが使う、サインアップの通信窓口(SignUpClient)のシグネチャを定める
- *
+ * 画面のワークフローが使う、サインアップの通信窓口(SignUpClient)のシグネチャを定める。
  * 実装はプラットフォームごとに Layer として別のファイルに置く。iOS は端末から Cognito に直接つなぎ
  * (signUpClientLive.ios.ts)、Web は BFF を通る(signUpClientLive.web.ts)。
  * 窓口をそろえることで、画面のワークフローはプラットフォームを意識せずに書ける。
  */
 import type {
-  AuthProviderUnavailable,
-  CodeExpired,
-  CodeMismatch,
+  AuthProviderUnavailableError,
+  CodeExpiredError,
+  CodeMismatchError,
   ConfirmationCode,
   Email,
-  EmailAlreadyRegistered,
+  EmailAlreadyRegisteredError,
   Password,
-  PasswordRejected,
+  PasswordRejectedError,
   SignUpResult,
-  TooManyAttempts,
+  TooManyAttemptsError,
 } from "@postism/auth";
 import { Context, type Effect } from "effect";
 
@@ -38,24 +37,22 @@ export class SignUpClient extends Context.Service<
      *
      * 確認コードのメールは Cognito が送る。
      * 未確認のまま残っている同じメールの場合、Web では BFF が確認コードを送り直して成功を返す。
-     * iOS では状態を確かめられないので、EmailAlreadyRegistered を返す。
+     * iOS では状態を確かめられないので、EmailAlreadyRegisteredError を返す。
      */
     readonly signUp: (input: {
       readonly email: Email;
       readonly password: Password;
-    }) => Effect.Effect<SignUpResult, PasswordRejected | EmailAlreadyRegistered | TooManyAttempts | AuthProviderUnavailable>;
+    }) => Effect.Effect<SignUpResult, PasswordRejectedError | EmailAlreadyRegisteredError | TooManyAttemptsError | AuthProviderUnavailableError>;
 
     /**
      * @summary 確認コードによる利用者の確認
      * @description
-     * 1. メールに届いた確認コードを送り、利用者を確認済みにする
-     *
-     * 確認が済むと、サーバーの PostConfirmation のトリガーがサインアップを記録する。
+     * メールに届いた確認コードを送り、利用者を確認済みにする。確認が済むと、サーバーの PostConfirmation のトリガーがサインアップを記録する。
      */
     readonly confirmSignUp: (input: {
       readonly email: Email;
       readonly code: ConfirmationCode;
-    }) => Effect.Effect<void, CodeMismatch | CodeExpired | TooManyAttempts | AuthProviderUnavailable>;
+    }) => Effect.Effect<void, CodeMismatchError | CodeExpiredError | TooManyAttemptsError | AuthProviderUnavailableError>;
 
     /**
      * @summary 確認コードの再送
@@ -65,6 +62,6 @@ export class SignUpClient extends Context.Service<
      */
     readonly resendConfirmationCode: (input: {
       readonly email: Email;
-    }) => Effect.Effect<SignUpResult, TooManyAttempts | AuthProviderUnavailable>;
+    }) => Effect.Effect<SignUpResult, TooManyAttemptsError | AuthProviderUnavailableError>;
   }
 >()("postism/client/SignUpClient") {}

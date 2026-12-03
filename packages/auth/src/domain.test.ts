@@ -2,9 +2,7 @@
  * @file
  * @summary ドメインモデルのテスト
  * @description
- * 1. 値オブジェクトの検証と変換を確かめる
- * 2. 入力の検証が、画面で出し分けるエラーに変わることを確かめる
- * 3. SignedUp イベントの組み立てと冪等キーを確かめる
+ * 値オブジェクトの検証と変換、入力の誤りがすべて集まること、SignedUp イベントの組み立てと冪等キーを確かめる。
  */
 import { describe, expect, test } from "bun:test";
 import { Effect, Result, Schema } from "effect";
@@ -15,6 +13,7 @@ import {
   Email,
   makeSignedUp,
   Password,
+  passwordViolations,
   signedUpIdempotencyKey,
   UserId,
 } from "./index";
@@ -22,22 +21,30 @@ import {
 const decode = <S extends Schema.Top>(schema: S, input: unknown) =>
   Effect.runSync(Effect.result(Schema.decodeUnknownEffect(schema)(input) as Effect.Effect<S["Type"], unknown>));
 
+const VALID_PASSWORD = "LocalPassw0rd!";
+
 describe("Email", () => {
   test("前後の空白を除き、小文字にそろえる", () => {
     expect(decode(Email, "  Foo@Example.COM ")).toEqual(Result.succeed("foo@example.com" as Email));
   });
-  test("形が違えば失敗する", () => {
+  test("メールアドレスの形でなければ失敗する", () => {
     expect(Result.isFailure(decode(Email, "not-an-email"))).toBe(true);
     expect(Result.isFailure(decode(Email, "a@b"))).toBe(true);
   });
 });
 
 describe("Password", () => {
-  test("12文字以上なら通る", () => {
-    expect(Result.isSuccess(decode(Password, "abcdefghijkl"))).toBe(true);
+  test("12文字以上で4種類の文字を含めば通る", () => {
+    expect(Result.isSuccess(decode(Password, VALID_PASSWORD))).toBe(true);
   });
-  test("11文字なら失敗する", () => {
-    expect(Result.isFailure(decode(Password, "abcdefghijk"))).toBe(true);
+  test("途中の空白は通るが、先頭と末尾の空白は違反になる", () => {
+    expect(passwordViolations("Local Passw0rd!")).toEqual([]);
+    expect(passwordViolations(` ${VALID_PASSWORD}`)).toEqual(["edge-whitespace"]);
+    expect(passwordViolations(`${VALID_PASSWORD} `)).toEqual(["edge-whitespace"]);
+  });
+  test("違反をすべて集める", () => {
+    expect(passwordViolations("abc")).toEqual(["too-short", "missing-uppercase", "missing-number", "missing-symbol"]);
+    expect(passwordViolations("ABCDEFGHIJKL")).toEqual(["missing-lowercase", "missing-number", "missing-symbol"]);
   });
 });
 
@@ -52,15 +59,20 @@ describe("ConfirmationCode", () => {
 });
 
 describe("入力の検証", () => {
-  test("サインアップ:メールの誤りは InvalidEmail、短いパスワードは PasswordTooShort", () => {
-    const badEmail = Effect.runSync(Effect.result(decodeSignUpInput({ email: "x", password: "abcdefghijkl" })));
-    const shortPassword = Effect.runSync(Effect.result(decodeSignUpInput({ email: "a@b.jp", password: "short" })));
-    expect(Result.isFailure(badEmail) && badEmail.failure._tag).toBe("InvalidEmail");
-    expect(Result.isFailure(shortPassword) && shortPassword.failure._tag).toBe("PasswordTooShort");
+  test("サインアップ:メールとパスワードの誤りを、両方まとめて返す", () => {
+    const r = Effect.runSync(Effect.result(decodeSignUpInput({ email: "x", password: "short" })));
+    expect(Result.isFailure(r) && r.failure._tag).toBe("InvalidInputError");
+    const tags = Result.isFailure(r) ? r.failure.errors.map((e) => e._tag) : [];
+    expect(tags).toEqual(["InvalidEmailError", "InvalidPasswordError"]);
   });
-  test("確認コード:形の誤りは InvalidConfirmationCode", () => {
+  test("サインアップ:両方が正しければ、値オブジェクトの組を返す", () => {
+    const r = Effect.runSync(Effect.result(decodeSignUpInput({ email: " A@B.JP ", password: VALID_PASSWORD })));
+    expect(r).toEqual(Result.succeed({ email: "a@b.jp" as Email, password: VALID_PASSWORD as Password }));
+  });
+  test("確認コード:形の誤りは InvalidConfirmationCodeError として集まる", () => {
     const r = Effect.runSync(Effect.result(decodeConfirmSignUpInput({ email: "a@b.jp", code: "abc" })));
-    expect(Result.isFailure(r) && r.failure._tag).toBe("InvalidConfirmationCode");
+    const tags = Result.isFailure(r) ? r.failure.errors.map((e) => e._tag) : [];
+    expect(tags).toEqual(["InvalidConfirmationCodeError"]);
   });
 });
 

@@ -2,17 +2,24 @@
  * @file
  * @summary サインアップの画面
  * @description
- * 1. サインアップの画面(メールアドレスとパスワードの入力)と、その送信のワークフローを置く
- * 2. 確認コードの画面(確認コードの入力と再送)と、その確認と再送のワークフローを置く
- *
+ * サインアップの画面(メールアドレスとパスワードの入力)と確認コードの画面(確認コードの入力と再送)、
+ * それぞれの送信、確認、再送のワークフローを置く。
  * 見た目は仮。画面の遷移(サインアップ、確認コード、サインインの順)は、画面の仕組み(expo-router など)を決めるときに入れる。
  */
 import {
+  type AuthProviderUnavailableError,
+  type CodeExpiredError,
+  type CodeMismatchError,
   decodeConfirmSignUpInput,
   decodeResendConfirmationCodeInput,
   decodeSignUpInput,
+  type EmailAlreadyRegisteredError,
+  type InvalidInputError,
+  type PasswordRejectedError,
+  type SignUpResult,
+  type TooManyAttemptsError,
 } from "@postism/auth";
-import { Effect, type Result } from "effect";
+import { Effect } from "effect";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { SignUpClientLive } from "./signUpClientLive";
@@ -51,13 +58,16 @@ export type ConfirmSignUpView =
  * 登録済みのメールの場合、iOS では未確認かどうかを確かめられないので、
  * 「確認コードを再送する」と「サインインへ」を選べる表示にする。
  */
-export const submitSignUp = (input: { readonly email: string; readonly password: string }) =>
-  decodeSignUpInput(input).pipe(
-    Effect.flatMap((valid) => SignUpClient.use((client) => client.signUp(valid))),
-    Effect.result,
-    Effect.flatMap((result) => toSignUpView(input.email, result)),
-    Effect.provide(SignUpClientLive),
+export const submitSignUp = Effect.fn("submitSignUp")(function* (input: {
+  readonly email: string;
+  readonly password: string;
+}) {
+  const client = yield* SignUpClient;
+  return yield* decodeSignUpInput(input).pipe(
+    Effect.flatMap((valid) => client.signUp(valid)),
+    toSignUpView(input.email),
   );
+});
 
 /**
  * @summary 確認コードの確認
@@ -68,13 +78,16 @@ export const submitSignUp = (input: { readonly email: string; readonly password:
  *
  * 確認が済んだら、サインインの画面へ進む。初回のサインインで TOTP を登録する(ログインの次の単位)。
  */
-export const confirmSignUp = (input: { readonly email: string; readonly code: string }) =>
-  decodeConfirmSignUpInput(input).pipe(
-    Effect.flatMap((valid) => SignUpClient.use((client) => client.confirmSignUp(valid))),
-    Effect.result,
-    Effect.flatMap(toConfirmSignUpView),
-    Effect.provide(SignUpClientLive),
+export const confirmSignUp = Effect.fn("confirmSignUp")(function* (input: {
+  readonly email: string;
+  readonly code: string;
+}) {
+  const client = yield* SignUpClient;
+  return yield* decodeConfirmSignUpInput(input).pipe(
+    Effect.flatMap((valid) => client.confirmSignUp(valid)),
+    toConfirmSignUpView,
   );
+});
 
 /**
  * @summary 確認コードの再送
@@ -83,25 +96,37 @@ export const confirmSignUp = (input: { readonly email: string; readonly code: st
  * 2. 確認コードを送り直してもらう
  * 3. 結果を、確認コードの画面の表示状態に変える
  */
-export const resendConfirmationCode = (input: { readonly email: string }) =>
-  decodeResendConfirmationCodeInput(input).pipe(
-    Effect.flatMap((valid) => SignUpClient.use((client) => client.resendConfirmationCode(valid))),
-    Effect.result,
-    Effect.flatMap(toResentView),
-    Effect.provide(SignUpClientLive),
+export const resendConfirmationCode = Effect.fn("resendConfirmationCode")(function* (input: {
+  readonly email: string;
+}) {
+  const client = yield* SignUpClient;
+  return yield* decodeResendConfirmationCodeInput(input).pipe(
+    Effect.flatMap((valid) => client.resendConfirmationCode(valid)),
+    toResentView,
   );
+});
 
 /**
  * @summary サインアップの結果の表示状態への変換
  * @description
  * 1. 成功なら code-sent にする
  * 2. 登録済みのメールなら already-registered にする
- * 3. それ以外の失敗なら、エラーの種類に応じた文を持つ error にする(パスワードが短い、形が正しくない、試行が多すぎる、など)
+ * 3. それ以外の失敗なら、エラーの種類に応じた文を持つ error にする(入力の誤り、試行が多すぎる、など)
+ *
+ * pipe の最後に置き、送信の Effect をそのまま受け取る。
  */
-const toSignUpView = (
-  email: string,
-  result: Result.Result<{ readonly codeDeliveryDestination?: string }, { readonly _tag: string }>,
-): Effect.Effect<SignUpView> => Effect.die(`TODO: toSignUpView(${email}, ${result._tag})`);
+const toSignUpView =
+  (email: string) =>
+  (
+    effect: Effect.Effect<
+      SignUpResult,
+      InvalidInputError | PasswordRejectedError | EmailAlreadyRegisteredError | TooManyAttemptsError | AuthProviderUnavailableError
+    >,
+  ): Effect.Effect<SignUpView> =>
+    effect.pipe(
+      Effect.flatMap(() => Effect.die(`TODO: toSignUpView の成功(${email})`)),
+      Effect.catch((error) => Effect.die(`TODO: toSignUpView の失敗(${error._tag})`)),
+    );
 
 /**
  * @summary 確認コードの確認の結果の表示状態への変換
@@ -109,8 +134,13 @@ const toSignUpView = (
  * 1. 成功なら confirmed にする
  * 2. 失敗なら、エラーの種類に応じた文を持つ error にする(確認コードが違う、期限切れ、など)
  */
-const toConfirmSignUpView = (result: Result.Result<void, { readonly _tag: string }>): Effect.Effect<ConfirmSignUpView> =>
-  Effect.die(`TODO: toConfirmSignUpView(${result._tag})`);
+const toConfirmSignUpView = (
+  effect: Effect.Effect<void, InvalidInputError | CodeMismatchError | CodeExpiredError | TooManyAttemptsError | AuthProviderUnavailableError>,
+): Effect.Effect<ConfirmSignUpView> =>
+  effect.pipe(
+    Effect.flatMap(() => Effect.die("TODO: toConfirmSignUpView の成功")),
+    Effect.catch((error) => Effect.die(`TODO: toConfirmSignUpView の失敗(${error._tag})`)),
+  );
 
 /**
  * @summary 確認コードの再送の結果の表示状態への変換
@@ -119,8 +149,12 @@ const toConfirmSignUpView = (result: Result.Result<void, { readonly _tag: string
  * 2. 失敗なら、エラーの種類に応じた文を持つ error にする(試行が多すぎる、など)
  */
 const toResentView = (
-  result: Result.Result<{ readonly codeDeliveryDestination?: string }, { readonly _tag: string }>,
-): Effect.Effect<ConfirmSignUpView> => Effect.die(`TODO: toResentView(${result._tag})`);
+  effect: Effect.Effect<SignUpResult, InvalidInputError | TooManyAttemptsError | AuthProviderUnavailableError>,
+): Effect.Effect<ConfirmSignUpView> =>
+  effect.pipe(
+    Effect.flatMap(() => Effect.die("TODO: toResentView の成功")),
+    Effect.catch((error) => Effect.die(`TODO: toResentView の失敗(${error._tag})`)),
+  );
 
 /**
  * @summary サインアップの画面
@@ -134,7 +168,7 @@ export function SignUpScreen(props: {
 }) {
   const [view, setView] = useState<SignUpView>({ kind: "idle" });
   const onSubmit = (email: string, password: string) =>
-    Effect.runPromise(submitSignUp({ email, password })).then((next) => {
+    Effect.runPromise(submitSignUp({ email, password }).pipe(Effect.provide(SignUpClientLive))).then((next) => {
       setView(next);
       if (next.kind === "code-sent") props.onCodeSent(next.email, next.destination);
     });
@@ -156,11 +190,12 @@ export function SignUpScreen(props: {
 export function ConfirmSignUpScreen(props: { readonly email: string; readonly onConfirmed: () => void }) {
   const [view, setView] = useState<ConfirmSignUpView>({ kind: "idle" });
   const onConfirm = (code: string) =>
-    Effect.runPromise(confirmSignUp({ email: props.email, code })).then((next) => {
+    Effect.runPromise(confirmSignUp({ email: props.email, code }).pipe(Effect.provide(SignUpClientLive))).then((next) => {
       setView(next);
       if (next.kind === "confirmed") props.onConfirmed();
     });
-  const onResend = () => Effect.runPromise(resendConfirmationCode({ email: props.email })).then(setView);
+  const onResend = () =>
+    Effect.runPromise(resendConfirmationCode({ email: props.email }).pipe(Effect.provide(SignUpClientLive))).then(setView);
   void onConfirm;
   void onResend;
   return (

@@ -2,9 +2,7 @@
  * @file
  * @summary Web のサインアップの通信窓口の実装
  * @description
- * 1. SignUpClient の各操作を、BFF(apps/api)に送る形で実装する
- *
- * Web はトークンをブラウザーに持たせないため、BFF を通る。
+ * SignUpClient の各操作を、BFF(apps/api)に送る形で実装する。Web はトークンをブラウザーに持たせないため、BFF を通る。
  * 接続先はプロファイルから受け取る(EXPO_PUBLIC_API_BASE_URL)。
  * Expo は Web のバンドルを作るときに、このファイルを選ぶ。
  */
