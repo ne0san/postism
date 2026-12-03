@@ -1,111 +1,106 @@
-// ログイン:単位1の公開する関数(Lambda のハンドラー)。スケルトン(呼び出しの順番だけ。中身は TODO)。
-// Web は BFF(この API)を通る。iOS は端末から Cognito に直接つなぐので、ここは通らない
-// (PostConfirmation のトリガーだけは、iOS でサインアップした人にも動く)。
-// SAM の template.yaml への登録(関数、HttpApi のルート、トリガー)は、本実装で行う。
+/**
+ * @file
+ * @summary サインアップの Lambda の入口
+ * @description
+ * 1. API Gateway の要求を受け取り、本文を読んでワークフローに渡し、結果を HTTP の応答にして返す
+ * 2. Cognito の PostConfirmation のトリガーを受け取り、サインアップ記録のワークフローに渡す
+ *
+ * HTTP の入口は Web(BFF)の要求だけが通る。iOS は端末から Cognito に直接つなぐ。
+ * SAM の template.yaml への登録(関数、HttpApi のルート、トリガー)は、本実装で行う。
+ */
+import { Effect } from "effect";
 import {
-  ConfirmSignUpRequest,
-  InvalidRequest,
-  ResendConfirmationCodeRequest,
-  SignUpRequest,
-  type UserId,
-} from "@postism/auth";
-import { Effect, Layer, Schema } from "effect";
-import { CognitoGateway, EventStore } from "./services";
-import { confirmSignUp, recordSignedUp, resendConfirmationCode, signUp } from "./usecases";
+  ConfirmSignUpBody,
+  type HttpEvent,
+  type HttpResult,
+  readBody,
+  ResendConfirmationCodeBody,
+  SignUpBody,
+  toHttpResponse,
+} from "./http";
+import { AuthLive } from "./layers";
+import { confirmSignUpWorkflow } from "./workflows/confirmSignUp";
+import { recordSignedUpWorkflow } from "./workflows/recordSignedUp";
+import { resendConfirmationCodeWorkflow } from "./workflows/resendConfirmationCode";
+import { signUpWorkflow } from "./workflows/signUp";
 
-/** API Gateway(HTTP API、payload v2)の入出力のうち、使う部分。 */
-type HttpEvent = { readonly body?: string; readonly isBase64Encoded?: boolean };
-type HttpResult = { readonly statusCode: number; readonly headers?: Record<string, string>; readonly body: string };
-
-/** Cognito の PostConfirmation のトリガーの入出力のうち、使う部分。入力をそのまま返す。 */
-type PostConfirmationEvent = {
-  readonly triggerSource: string;
-  readonly request: { readonly userAttributes: Record<string, string> };
-};
-
-/** サービスの実装をまとめたもの(本実装で、Cognito と DynamoDB の実装に差し替える)。 */
-const AuthLive = Layer.mergeAll(
-  Layer.effect(CognitoGateway, Effect.die("TODO: CognitoGateway の実装(local は cognito-local、dev は Cognito)")),
-  Layer.effect(EventStore, Effect.die("TODO: EventStore の実装(DynamoDB)")),
-);
-
-/** POST /auth/signup */
+/**
+ * @summary サインアップ受付の入口(POST /auth/signup)
+ * @description
+ * 1. 本文からメールアドレスとパスワードを読む
+ * 2. サインアップ受付のワークフローを動かす(workflows/signUp.ts を参照)
+ * 3. 結果を HTTP の応答にする(成功は 201 と確認コードの送り先)
+ */
 export const signUpHandler = (event: HttpEvent): Promise<HttpResult> =>
-  Effect.gen(function* () {
-    // 1. 本文を JSON として読み、SignUpRequest として検証する(だめなら InvalidRequest)。
-    const body: unknown = yield* Effect.die("TODO: 本文を JSON として読む");
-    const request = yield* Schema.decodeUnknownEffect(SignUpRequest)(body).pipe(
-      Effect.mapError((e) => new InvalidRequest({ reason: String(e) })),
-    );
-    // 2. ユースケースを呼ぶ。
-    const result = yield* signUp(request);
-    // 3. 応答にする(201、確認コードの送り先)。
-    return yield* Effect.die("TODO: 成功の応答にする");
-  }).pipe(
-    // 4. エラーを HTTP の応答にする(400、409、429、503 など。メールが登録済みかを推測されにくい応答にする)。
-    //    未確認のユーザーと同じメールだったときは、送り直した結果を成功として返す(ユースケースの中で処理する)。
-    Effect.catch(() => Effect.die("TODO: エラーを HTTP の応答にする")),
-    Effect.provide(AuthLive),
-    Effect.runPromise,
-  );
-
-/** POST /auth/signup/confirm */
-export const confirmSignUpHandler = (event: HttpEvent): Promise<HttpResult> =>
-  Effect.gen(function* () {
-    // 1. 本文を読み、ConfirmSignUpRequest として検証する。
-    const body: unknown = yield* Effect.die("TODO: 本文を JSON として読む");
-    const request = yield* Schema.decodeUnknownEffect(ConfirmSignUpRequest)(body).pipe(
-      Effect.mapError((e) => new InvalidRequest({ reason: String(e) })),
-    );
-    // 2. ユースケースを呼ぶ。
-    yield* confirmSignUp(request);
-    // 3. 応答にする(204)。
-    return yield* Effect.die("TODO: 成功の応答にする");
-  }).pipe(
-    // 4. エラーを HTTP の応答にする(400、410、429、503 など)。
-    Effect.catch(() => Effect.die("TODO: エラーを HTTP の応答にする")),
-    Effect.provide(AuthLive),
-    Effect.runPromise,
-  );
-
-/** POST /auth/signup/resend */
-export const resendConfirmationCodeHandler = (event: HttpEvent): Promise<HttpResult> =>
-  Effect.gen(function* () {
-    // 1. 本文を読み、ResendConfirmationCodeRequest として検証する。
-    const body: unknown = yield* Effect.die("TODO: 本文を JSON として読む");
-    const request = yield* Schema.decodeUnknownEffect(ResendConfirmationCodeRequest)(body).pipe(
-      Effect.mapError((e) => new InvalidRequest({ reason: String(e) })),
-    );
-    // 2. ユースケースを呼ぶ。
-    const result = yield* resendConfirmationCode(request);
-    // 3. 応答にする(202、送り先)。
-    return yield* Effect.die("TODO: 成功の応答にする");
-  }).pipe(
-    // 4. エラーを HTTP の応答にする。
-    Effect.catch(() => Effect.die("TODO: エラーを HTTP の応答にする")),
+  readBody(event, SignUpBody).pipe(
+    Effect.flatMap(signUpWorkflow),
+    Effect.result,
+    Effect.flatMap((result) =>
+      toHttpResponse(result, { statusCode: 201, body: (r) => ({ codeDeliveryDestination: r.codeDeliveryDestination }) }),
+    ),
     Effect.provide(AuthLive),
     Effect.runPromise,
   );
 
 /**
- * Cognito の PostConfirmation のトリガー。確認コードでの確認が済んだ直後に、Cognito が自動で呼ぶ。
- * 0026 の「サインアップされた」イベントを DynamoDB に書く。iOS は BFF を通らないので、
- * Web と iOS の両方で必ず通るのはここだけになる。
- * Cognito の決まり:トリガーがエラーを返すと確認の操作も失敗する。5秒以内に応答しないとやり直すことがある。
- * 書き込みに失敗したとき、確認を失敗させるか、記録して通すかは、dev で挙動を確かめて決める(下の案は後者)。
+ * @summary 確認コード確認の入口(POST /auth/signup/confirm)
+ * @description
+ * 1. 本文からメールアドレスと確認コードを読む
+ * 2. 確認コード確認のワークフローを動かす(workflows/confirmSignUp.ts を参照)
+ * 3. 結果を HTTP の応答にする(成功は 204)
  */
-export const onPostConfirmation = (event: PostConfirmationEvent): Promise<PostConfirmationEvent> =>
-  Effect.gen(function* () {
-    // 1. サインアップの確認のときだけ動く(パスワードの再設定の確認でも呼ばれるが、何もしない)。
-    if (event.triggerSource !== "PostConfirmation_ConfirmSignUp") return event;
-    // 2. sub を取り出す。
-    const userId: UserId = yield* Effect.die("TODO: userAttributes から sub を取り出す");
-    // 3. SignedUp イベントを書く。
-    yield* recordSignedUp({ userId, confirmedAt: new Date() });
-    // 4. 入力をそのまま返す(Cognito のトリガーの決まり)。
-    return event;
-  }).pipe(
-    Effect.catch(() => Effect.die("TODO: 書き込みの失敗を記録し、確認は通す(案。dev で確かめて決める)")),
+export const confirmSignUpHandler = (event: HttpEvent): Promise<HttpResult> =>
+  readBody(event, ConfirmSignUpBody).pipe(
+    Effect.flatMap(confirmSignUpWorkflow),
+    Effect.result,
+    Effect.flatMap((result) => toHttpResponse(result, { statusCode: 204 })),
     Effect.provide(AuthLive),
     Effect.runPromise,
   );
+
+/**
+ * @summary 確認コード再送の入口(POST /auth/signup/resend)
+ * @description
+ * 1. 本文からメールアドレスを読む
+ * 2. 確認コード再送のワークフローを動かす(workflows/resendConfirmationCode.ts を参照)
+ * 3. 結果を HTTP の応答にする(成功は 202 と確認コードの送り先)
+ */
+export const resendConfirmationCodeHandler = (event: HttpEvent): Promise<HttpResult> =>
+  readBody(event, ResendConfirmationCodeBody).pipe(
+    Effect.flatMap(resendConfirmationCodeWorkflow),
+    Effect.result,
+    Effect.flatMap((result) =>
+      toHttpResponse(result, { statusCode: 202, body: (r) => ({ codeDeliveryDestination: r.codeDeliveryDestination }) }),
+    ),
+    Effect.provide(AuthLive),
+    Effect.runPromise,
+  );
+
+/**
+ * @summary PostConfirmation のトリガーの入力
+ * @description
+ * Cognito がトリガーに渡す値のうち、使う項目だけ。トリガーは受け取った値をそのまま返す決まり。
+ */
+type PostConfirmationEvent = {
+  readonly triggerSource: string;
+  readonly request: { readonly userAttributes: Record<string, string | undefined> };
+};
+
+/**
+ * @summary サインアップ記録の入口(Cognito の PostConfirmation のトリガー)
+ * @description
+ * 1. サインアップの確認のときだけ、サインアップ記録のワークフローを動かす(workflows/recordSignedUp.ts を参照)
+ * 2. 受け取った値をそのまま返す
+ *
+ * パスワードの再設定の確認でも呼ばれるが、そのときは何もしない。
+ * 書き込みに失敗したときは、記録したうえで確認を通す案にしている。トリガーが失敗すると確認の操作も失敗するため。
+ * 確認を失敗させるかどうかは、dev で Cognito の挙動を確かめてから決める。
+ */
+export const onPostConfirmation = (event: PostConfirmationEvent): Promise<PostConfirmationEvent> =>
+  (event.triggerSource === "PostConfirmation_ConfirmSignUp"
+    ? recordSignedUpWorkflow({ sub: event.request.userAttributes.sub, confirmedAt: new Date() }).pipe(
+        Effect.catch((error) => Effect.die(`TODO: 書き込みの失敗を記録する(${error._tag})`)),
+        Effect.as(event),
+      )
+    : Effect.succeed(event)
+  ).pipe(Effect.provide(AuthLive), Effect.runPromise);

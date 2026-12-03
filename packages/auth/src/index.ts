@@ -1,2 +1,12 @@
-// API(BFF)とクライアントで共有する、ログインの型と入力の確かめ方。
+/**
+ * @file
+ * @summary ログインのドメインモデル
+ * @description
+ * 1. 値オブジェクト、エラー、サインアップの入力と結果、イベントをまとめて公開する
+ *
+ * API(BFF)とクライアント(iOS、Web)が共有する。
+ */
+export * from "./errors";
+export * from "./events";
 export * from "./signUp";
+export * from "./values";

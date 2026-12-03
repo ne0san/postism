@@ -1,41 +1,70 @@
-// ログイン:単位1(サインアップとメールの確認コード)の、クライアント側のサービスのインターフェース。スケルトン。
-// iOS は端末から Cognito に直接つなぎ(signUpClientLive.ios.ts)、Web は BFF を通る(signUpClientLive.web.ts)。
-// どちらも同じインターフェースにそろえ、画面はプラットフォームを意識しない。型とエラーは @postism/auth と共有する。
+/**
+ * @file
+ * @summary サインアップの通信窓口の定義
+ * @description
+ * 1. 画面のワークフローが使う、サインアップの通信窓口(SignUpClient)のシグネチャを定める
+ *
+ * 実装はプラットフォームごとに Layer として別のファイルに置く。iOS は端末から Cognito に直接つなぎ
+ * (signUpClientLive.ios.ts)、Web は BFF を通る(signUpClientLive.web.ts)。
+ * 窓口をそろえることで、画面のワークフローはプラットフォームを意識せずに書ける。
+ */
 import type {
   AuthProviderUnavailable,
   CodeExpired,
   CodeMismatch,
+  ConfirmationCode,
+  Email,
   EmailAlreadyRegistered,
-  InvalidEmail,
+  Password,
   PasswordRejected,
-  PasswordTooShort,
   SignUpResult,
   TooManyAttempts,
 } from "@postism/auth";
 import { Context, type Effect } from "effect";
 
+/**
+ * @summary サインアップの通信窓口
+ * @description
+ * 検証済みの入力(値オブジェクト)を受け取り、Cognito か BFF に送る。
+ */
 export class SignUpClient extends Context.Service<
   SignUpClient,
   {
     /**
-     * サインアップする。iOS では、確認が済んでいない同じメールのユーザーがいても EmailAlreadyRegistered になる
-     * (端末からは状態を確かめられないため)。Web では BFF が確認コードを送り直し、成功として返す。
+     * @summary 利用者の登録
+     * @description
+     * 1. メールアドレスとパスワードで利用者を登録する
+     * 2. 確認コードの送り先を返す
+     *
+     * 確認コードのメールは Cognito が送る。
+     * 未確認のまま残っている同じメールの場合、Web では BFF が確認コードを送り直して成功を返す。
+     * iOS では状態を確かめられないので、EmailAlreadyRegistered を返す。
      */
     readonly signUp: (input: {
-      readonly email: string;
-      readonly password: string;
-    }) => Effect.Effect<
-      SignUpResult,
-      InvalidEmail | PasswordTooShort | PasswordRejected | EmailAlreadyRegistered | TooManyAttempts | AuthProviderUnavailable
-    >;
-    /** メールに届いた確認コードで確認する。 */
+      readonly email: Email;
+      readonly password: Password;
+    }) => Effect.Effect<SignUpResult, PasswordRejected | EmailAlreadyRegistered | TooManyAttempts | AuthProviderUnavailable>;
+
+    /**
+     * @summary 確認コードによる利用者の確認
+     * @description
+     * 1. メールに届いた確認コードを送り、利用者を確認済みにする
+     *
+     * 確認が済むと、サーバーの PostConfirmation のトリガーがサインアップを記録する。
+     */
     readonly confirmSignUp: (input: {
-      readonly email: string;
-      readonly code: string;
-    }) => Effect.Effect<void, InvalidEmail | CodeMismatch | CodeExpired | TooManyAttempts | AuthProviderUnavailable>;
-    /** 確認コードを送り直す。 */
+      readonly email: Email;
+      readonly code: ConfirmationCode;
+    }) => Effect.Effect<void, CodeMismatch | CodeExpired | TooManyAttempts | AuthProviderUnavailable>;
+
+    /**
+     * @summary 確認コードの再送
+     * @description
+     * 1. 確認コードのメールを送り直してもらう
+     * 2. 確認コードの送り先を返す
+     */
     readonly resendConfirmationCode: (input: {
-      readonly email: string;
-    }) => Effect.Effect<SignUpResult, InvalidEmail | TooManyAttempts | AuthProviderUnavailable>;
+      readonly email: Email;
+    }) => Effect.Effect<SignUpResult, TooManyAttempts | AuthProviderUnavailable>;
   }
 >()("postism/client/SignUpClient") {}
