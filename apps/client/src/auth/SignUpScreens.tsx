@@ -22,13 +22,15 @@ import {
 import { Effect } from "effect";
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { SignUpClientLive } from "./signUpClientLive";
+import { SignUpRuntime } from "./signUpRuntime";
 import { SignUpClient } from "./signUpClientService";
 
 /**
  * @summary サインアップの画面の表示状態
  * @description
- * idle は入力待ち、code-sent は確認コードを送った後、already-registered は登録済みのメールのとき、
+ * idle は入力待ち、
+ * code-sent は確認コードを送った後、
+ * already-registered は登録済みのメールのとき、
  * error はそれ以外の失敗のとき(message は画面に出す文)。
  */
 export type SignUpView =
@@ -40,7 +42,10 @@ export type SignUpView =
 /**
  * @summary 確認コードの画面の表示状態
  * @description
- * idle は入力待ち、confirmed は確認が済んだ後、resent は確認コードを送り直した後、error は失敗のとき。
+ * idle は入力待ち、
+ * confirmed は確認が済んだ後、
+ * resent は確認コードを送り直した後、
+ * error は失敗のとき。
  */
 export type ConfirmSignUpView =
   | { readonly kind: "idle" }
@@ -168,7 +173,7 @@ export function SignUpScreen(props: {
 }) {
   const [view, setView] = useState<SignUpView>({ kind: "idle" });
   const onSubmit = (email: string, password: string) =>
-    Effect.runPromise(submitSignUp({ email, password }).pipe(Effect.provide(SignUpClientLive))).then((next) => {
+    SignUpRuntime.runPromise(submitSignUp({ email, password })).then((next) => {
       setView(next);
       if (next.kind === "code-sent") props.onCodeSent(next.email, next.destination);
     });
@@ -190,12 +195,12 @@ export function SignUpScreen(props: {
 export function ConfirmSignUpScreen(props: { readonly email: string; readonly onConfirmed: () => void }) {
   const [view, setView] = useState<ConfirmSignUpView>({ kind: "idle" });
   const onConfirm = (code: string) =>
-    Effect.runPromise(confirmSignUp({ email: props.email, code }).pipe(Effect.provide(SignUpClientLive))).then((next) => {
+    SignUpRuntime.runPromise(confirmSignUp({ email: props.email, code })).then((next) => {
       setView(next);
       if (next.kind === "confirmed") props.onConfirmed();
     });
   const onResend = () =>
-    Effect.runPromise(resendConfirmationCode({ email: props.email }).pipe(Effect.provide(SignUpClientLive))).then(setView);
+    SignUpRuntime.runPromise(resendConfirmationCode({ email: props.email })).then(setView);
   void onConfirm;
   void onResend;
   return (

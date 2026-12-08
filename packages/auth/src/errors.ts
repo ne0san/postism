@@ -22,8 +22,9 @@ export class InvalidEmailError extends Data.TaggedError("InvalidEmailError")<{}>
 /**
  * @summary パスワードの規則の違反
  * @description
- * too-short は12文字未満、missing-uppercase、missing-lowercase、missing-number、missing-symbol は
- * それぞれの文字の種類が含まれていない、edge-whitespace は先頭か末尾が空白。
+ * too-short は12文字未満、
+ * missing-uppercase、missing-lowercase、missing-number、missing-symbol はそれぞれの文字の種類が含まれていない、
+ * edge-whitespace は先頭か末尾が空白。
  */
 export type PasswordViolation =
   | "too-short"

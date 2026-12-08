@@ -11,8 +11,10 @@ import type { UserId } from "./values";
 /**
  * @summary サインアップされたイベント
  * @description
- * eventId はイベント ID(ULID)、occurredAt はメールの確認が済んだ日時(ISO 8601)、
- * userId は持ち主のユーザー ID(Cognito の sub)、actor は常に "user"。
+ * eventId はイベント ID(ULID)、
+ * occurredAt はメールの確認が済んだ日時(ISO 8601)、
+ * userId は持ち主のユーザー ID(Cognito の sub)、
+ * actor は常に "user"。
  */
 export const SignedUp = Schema.Struct({
   eventId: Schema.String,

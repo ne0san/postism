@@ -28,7 +28,10 @@ export type SignUpResult = {
 /**
  * @summary 同じメールのユーザーの状態
  * @description
- * not-found はユーザーがいない、unconfirmed は確認コードを入力していない、confirmed は確認済み。
+ * not-found はユーザーがいない、
+ * unconfirmed は確認コードを入力していない、
+ * confirmed は確認済み。
+ *
  * BFF だけが管理者の操作で確かめられる。
  */
 export type SignUpStatus = "not-found" | "unconfirmed" | "confirmed";

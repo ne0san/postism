@@ -2,7 +2,8 @@
  * @file
  * @summary 確認コード再送のワークフロー
  * @description
- * 確認コードの期限(24時間)が切れたときや、メールが届かないときに、確認コードのメールを送り直す。
+ * 利用者が確認コードの画面で再送を頼んだときに、確認コードのメールを送り直す。
+ * 自動では送り直さない(期限の24時間が切れたときやメールが届かないときに、利用者が自分で頼む)。
  */
 import { decodeResendConfirmationCodeInput } from "@postism/auth";
 import { Effect } from "effect";
