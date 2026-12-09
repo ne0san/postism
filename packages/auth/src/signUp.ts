@@ -5,7 +5,7 @@
  * サインアップ、確認コードの確認、確認コードの再送の入力を検証して値オブジェクトに変える関数と、
  * サインアップの結果、同じメールのユーザーの状態の型を置く。入力の検証は、API(BFF)とクライアントで同じ関数を使う。
  */
-import { Effect, Result, Schema } from "effect";
+import { Effect, Schema, type SchemaIssue } from "effect";
 import {
   InvalidConfirmationCodeError,
   InvalidEmailError,
@@ -37,85 +37,86 @@ export type SignUpResult = {
 export type SignUpStatus = "not-found" | "unconfirmed" | "confirmed";
 
 /**
+ * @summary サインアップの入力
+ * @description
+ * メールアドレスとパスワードの組。それぞれの規則は Email と Password を参照。
+ */
+export const SignUpInput = Schema.Struct({ email: Email, password: Password });
+
+/**
+ * @summary 確認コードの確認の入力
+ * @description
+ * メールアドレスと確認コードの組。それぞれの規則は Email と ConfirmationCode を参照。
+ */
+export const ConfirmSignUpInput = Schema.Struct({ email: Email, code: ConfirmationCode });
+
+/**
+ * @summary 確認コードの再送の入力
+ * @description
+ * メールアドレスだけ。規則は Email を参照。
+ */
+export const ResendConfirmationCodeInput = Schema.Struct({ email: Email });
+
+/**
  * @summary サインアップの入力の検証
  * @description
- * 1. メールアドレスとパスワードを並行して検証する(規則は Email と passwordViolations を参照)
- * 2. どちらかに誤りがあれば、誤りをすべて集めた InvalidInputError を返す
- * 3. 両方が通ったら、値オブジェクトの組を返す
+ * 1. SignUpInput で、すべての項目を検証する(誤りは最初の1つで止めず、すべて集める)
+ * 2. 誤りがあれば、項目ごとのエラーに変えて InvalidInputError で返す
+ * 3. 通ったら、値オブジェクトの組を返す
  */
 export const decodeSignUpInput = (input: { readonly email: string; readonly password: string }) =>
-  Effect.all(
-    { email: decodeEmail(input.email), password: decodePassword(input.password) },
-    { concurrency: "unbounded", mode: "result" },
-  ).pipe(Effect.flatMap(collectInputErrors));
+  Schema.decodeUnknownEffect(SignUpInput)(input, { errors: "all" }).pipe(
+    Effect.mapError((error) => toInvalidInputError(error.issue, input)),
+  );
 
 /**
  * @summary 確認コードの確認の入力の検証
  * @description
- * 1. メールアドレスと確認コードを並行して検証する(規則は Email と ConfirmationCode を参照)
- * 2. どちらかに誤りがあれば、誤りをすべて集めた InvalidInputError を返す
- * 3. 両方が通ったら、値オブジェクトの組を返す
+ * 1. ConfirmSignUpInput で、すべての項目を検証する(誤りはすべて集める)
+ * 2. 誤りがあれば、項目ごとのエラーに変えて InvalidInputError で返す
+ * 3. 通ったら、値オブジェクトの組を返す
  */
 export const decodeConfirmSignUpInput = (input: { readonly email: string; readonly code: string }) =>
-  Effect.all(
-    { email: decodeEmail(input.email), code: decodeConfirmationCode(input.code) },
-    { concurrency: "unbounded", mode: "result" },
-  ).pipe(Effect.flatMap(collectInputErrors));
+  Schema.decodeUnknownEffect(ConfirmSignUpInput)(input, { errors: "all" }).pipe(
+    Effect.mapError((error) => toInvalidInputError(error.issue, input)),
+  );
 
 /**
  * @summary 確認コードの再送の入力の検証
  * @description
- * メールアドレスを検証し(規則は Email を参照)、誤りがあれば InvalidInputError を返す。
+ * ResendConfirmationCodeInput で検証し、誤りがあれば InvalidInputError で返す。
  */
 export const decodeResendConfirmationCodeInput = (input: { readonly email: string }) =>
-  Effect.all({ email: decodeEmail(input.email) }, { concurrency: "unbounded", mode: "result" }).pipe(
-    Effect.flatMap(collectInputErrors),
+  Schema.decodeUnknownEffect(ResendConfirmationCodeInput)(input, { errors: "all" }).pipe(
+    Effect.mapError((error) => toInvalidInputError(error.issue, input)),
   );
 
 /**
- * @summary メールアドレスの検証
+ * @summary Schema の誤りの、項目ごとのエラーへの変換
  * @description
- * Schema の誤りを InvalidEmailError に変える。
+ * 1. Schema が集めた誤りを、項目(email、password、code)ごとに取り出す
+ * 2. 項目に応じて InvalidEmailError、InvalidPasswordError、InvalidConfirmationCodeError に変える
+ * 3. まとめて InvalidInputError にする
+ *
+ * パスワードは、画面で足りない条件をまとめて知らせるため、入力から違反の一覧を求め直して持たせる。
  */
-const decodeEmail = (raw: string): Effect.Effect<Email, InvalidEmailError> =>
-  Schema.decodeUnknownEffect(Email)(raw).pipe(Effect.mapError(() => new InvalidEmailError()));
-
-/**
- * @summary パスワードの検証
- * @description
- * Schema の誤りを、違反の一覧を持つ InvalidPasswordError に変える。
- */
-const decodePassword = (raw: string): Effect.Effect<Password, InvalidPasswordError> =>
-  Schema.decodeUnknownEffect(Password)(raw).pipe(
-    Effect.mapError(() => new InvalidPasswordError({ violations: passwordViolations(raw) })),
-  );
-
-/**
- * @summary 確認コードの検証
- * @description
- * Schema の誤りを InvalidConfirmationCodeError に変える。
- */
-const decodeConfirmationCode = (raw: string): Effect.Effect<ConfirmationCode, InvalidConfirmationCodeError> =>
-  Schema.decodeUnknownEffect(ConfirmationCode)(raw).pipe(Effect.mapError(() => new InvalidConfirmationCodeError()));
-
-type FieldError = InvalidEmailError | InvalidPasswordError | InvalidConfirmationCodeError;
-
-/** 検証の結果(Result)から、成功の値の型を取り出す。 */
-type SuccessValue<R> = R extends Result.Result<infer A, unknown> ? A : never;
-
-/**
- * @summary 項目ごとの検証の結果のまとめ
- * @description
- * 1. 失敗した項目のエラーをすべて集める
- * 2. 1つでもあれば InvalidInputError を返す
- * 3. 無ければ、成功した値の組を返す
- */
-const collectInputErrors = <Fields extends Record<string, Result.Result<unknown, FieldError>>>(
-  results: Fields,
-): Effect.Effect<{ readonly [K in keyof Fields]: SuccessValue<Fields[K]> }, InvalidInputError> => {
-  const entries = Object.entries(results) as ReadonlyArray<readonly [string, Result.Result<unknown, FieldError>]>;
-  const errors = entries.flatMap(([, r]) => (Result.isFailure(r) ? [r.failure] : []));
-  if (errors.length > 0) return Effect.fail(new InvalidInputError({ errors }));
-  const values = entries.flatMap(([key, r]) => (Result.isSuccess(r) ? [[key, r.success] as const] : []));
-  return Effect.succeed(Object.fromEntries(values) as { readonly [K in keyof Fields]: SuccessValue<Fields[K]> });
+const toInvalidInputError = (
+  issue: SchemaIssue.Issue,
+  input: { readonly [field: string]: string | undefined },
+): InvalidInputError => {
+  const fields = issue._tag === "Composite" ? issue.issues : [issue];
+  const errors = fields.flatMap((field): ReadonlyArray<InvalidEmailError | InvalidPasswordError | InvalidConfirmationCodeError> => {
+    const name = field._tag === "Pointer" ? field.path[0] : undefined;
+    switch (name) {
+      case "email":
+        return [new InvalidEmailError()];
+      case "password":
+        return [new InvalidPasswordError({ violations: passwordViolations(input.password ?? "") })];
+      case "code":
+        return [new InvalidConfirmationCodeError()];
+      default:
+        return [];
+    }
+  });
+  return new InvalidInputError({ errors });
 };
