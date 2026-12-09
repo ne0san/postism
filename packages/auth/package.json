@@ -1,0 +1,19 @@
+{
+  "name": "@postism/auth",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "effect": "^4.1.6",
+    "validator": "^13.15.35"
+  },
+  "devDependencies": {
+    "@types/validator": "^13.15.11"
+  }
+}
