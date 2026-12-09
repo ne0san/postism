@@ -101,6 +101,7 @@ export class EventStore extends Context.Service<
      * そのユーザーの最後のイベントの連番を返す。イベントが1つも無ければ、lastSeq を null にして返す。
      *
      * DynamoDB では、ユーザーのパーティションを順序キーの降順に1件だけ読む。
+     * 強い整合性の読み取り前提
      */
     readonly readStreamHead: (input: { readonly userId: UserId }) => Effect.Effect<StreamHead, EventStoreUnavailableError>;
 
