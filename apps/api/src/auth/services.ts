@@ -88,9 +88,12 @@ export class CognitoGateway extends Context.Service<
  * @summary イベントの保存先
  * @description
  * DynamoDB のイベントのテーブルの読み書きの窓口。
- * イベントは、ユーザーごとに連番で並ぶ(パーティションがユーザー、順序キーが連番)。連番がイベントの ID になる。
+ * イベントのテーブルは、pk がユーザー ID、sk が数値の連番(1から始まる)で、イベントだけを入れる。連番がイベントの ID になる。
  *
- * 連番の表し方(1から始めること、順序キーを桁をそろえた文字列にするか数値にするか)は、本実装で決める。
+ * 冪等キーは、別のテーブル(pk がユーザー ID、sk が冪等キー)に置く。
+ * 利用者のイベント(冪等キーを持つもの)は、イベントの追加とキーの追加を1つのトランザクション(TransactWriteItems)で書く。
+ * イベント側には連番の条件を、キー側にはキーがまだ無いこと(attribute_not_exists)の条件を付ける。
+ * SignedUp は自動のイベントで冪等キーを持たないので、イベントのテーブルへの条件付きの書き込みだけになる。
  */
 export class EventStore extends Context.Service<
   EventStore,
@@ -108,12 +111,13 @@ export class EventStore extends Context.Service<
     /**
      * @summary 連番の条件付きのイベントの追加
      * @description
-     * 1. 連番を expectedLastSeq の次に決める(expectedLastSeq が null なら最初の連番)
+     * 1. 連番を expectedLastSeq の次に決める(expectedLastSeq が null なら1)
      * 2. その連番のイベントがまだ無いことを条件に書く
      * 3. 書いた連番を返す
      *
      * 先にほかの処理が同じ連番を書いていたら、EventSequenceConflictError を返す。
      * 同じユーザーのイベントを同時に書こうとしても、片方だけが通る。
+     * 今は冪等キーを持たないイベント(SignedUp)だけを扱う。利用者のイベントを扱う単位で、冪等キーの引数を足す。
      */
     readonly append: (input: {
       readonly event: SignedUp;
