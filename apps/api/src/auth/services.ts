@@ -2,7 +2,7 @@
  * @file
  * @summary サインアップのワークフローが使うサービスの定義
  * @description
- * Cognito への入り口(CognitoGateway)、イベントの保存先(EventStore)、イベント ID の発行(EventIdGenerator)を定める。
+ * Cognito への入り口(CognitoGateway)と、イベントの保存先(EventStore)を定める。
  * ここではシグネチャだけを定め、実装(Cognito の SDK、DynamoDB)は Layer として別に作る。
  * ローカル(cognito-local)と dev の違いは、実装の側に閉じ込める。
  */
@@ -13,13 +13,16 @@ import type {
   ConfirmationCode,
   Email,
   EmailAlreadyRegisteredError,
+  EventSequenceConflictError,
   EventStoreUnavailableError,
   Password,
   PasswordRejectedError,
   SignedUp,
   SignUpResult,
   SignUpStatus,
+  StreamHead,
   TooManyAttemptsError,
+  UserId,
 } from "@postism/auth";
 import { Context, type Effect } from "effect";
 
@@ -84,39 +87,36 @@ export class CognitoGateway extends Context.Service<
 /**
  * @summary イベントの保存先
  * @description
- * DynamoDB のイベントのテーブルへの書き込みの窓口。
+ * DynamoDB のイベントのテーブルの読み書きの窓口。
+ * イベントは、ユーザーごとに連番で並ぶ(パーティションがユーザー、順序キーが連番)。連番がイベントの ID になる。
+ *
+ * 連番の表し方(1から始めること、順序キーを桁をそろえた文字列にするか数値にするか)は、本実装で決める。
  */
 export class EventStore extends Context.Service<
   EventStore,
   {
     /**
-     * @summary イベントの一度だけの追加
+     * @summary ユーザーのイベントの列の末尾の読み取り
      * @description
-     * 1. 冪等キーのイベントが既にあるかを、条件付きの書き込みで確かめる
-     * 2. 無ければ追加して "appended" を、あれば何もせず "already-exists" を返す
+     * そのユーザーの最後のイベントの連番を返す。イベントが1つも無ければ、lastSeq を null にして返す。
      *
-     * Cognito がトリガーをやり直しても、同じイベントを二度書かないため。
+     * DynamoDB では、ユーザーのパーティションを順序キーの降順に1件だけ読む。
      */
-    readonly appendOnce: (input: {
+    readonly readStreamHead: (input: { readonly userId: UserId }) => Effect.Effect<StreamHead, EventStoreUnavailableError>;
+
+    /**
+     * @summary 連番の条件付きのイベントの追加
+     * @description
+     * 1. 連番を expectedLastSeq の次に決める(expectedLastSeq が null なら最初の連番)
+     * 2. その連番のイベントがまだ無いことを条件に書く
+     * 3. 書いた連番を返す
+     *
+     * 先にほかの処理が同じ連番を書いていたら、EventSequenceConflictError を返す。
+     * 同じユーザーのイベントを同時に書こうとしても、片方だけが通る。
+     */
+    readonly append: (input: {
       readonly event: SignedUp;
-      readonly idempotencyKey: string;
-    }) => Effect.Effect<"appended" | "already-exists", EventStoreUnavailableError>;
+      readonly expectedLastSeq: number | null;
+    }) => Effect.Effect<{ readonly seq: number }, EventSequenceConflictError | EventStoreUnavailableError>;
   }
 >()("postism/auth/EventStore") {}
-
-/**
- * @summary イベント ID の発行
- * @description
- * 時刻の順に並ぶ ID(ULID)を発行する窓口。
- */
-export class EventIdGenerator extends Context.Service<
-  EventIdGenerator,
-  {
-    /**
-     * @summary 新しいイベント ID
-     * @description
-     * ULID を1つ発行する。テストで固定の ID に差し替えられるよう、サービスにしている。
-     */
-    readonly next: Effect.Effect<string>;
-  }
->()("postism/auth/EventIdGenerator") {}

@@ -2,19 +2,19 @@
  * @file
  * @summary ドメインモデルのテスト
  * @description
- * 値オブジェクトの検証と変換、入力の誤りがすべて集まること、SignedUp イベントの組み立てと冪等キーを確かめる。
+ * 値オブジェクトの検証と変換、入力の誤りがすべて集まること、SignedUp イベントの組み立てと、書くかどうかの判断を確かめる。
  */
 import { describe, expect, test } from "bun:test";
 import { Effect, Result, Schema } from "effect";
 import {
   ConfirmationCode,
   decodeConfirmSignUpInput,
+  decideSignedUp,
   decodeSignUpInput,
   Email,
   makeSignedUp,
   Password,
   passwordViolations,
-  signedUpIdempotencyKey,
   UserId,
 } from "./index";
 
@@ -77,16 +77,19 @@ describe("入力の検証", () => {
 });
 
 describe("SignedUp", () => {
-  test("入力からイベントを組み立て、冪等キーはユーザー ID から決まる", () => {
+  test("入力からイベントを組み立てる(イベント ID は持たず、actor は auto)", () => {
     const userId = Effect.runSync(Schema.decodeUnknownEffect(UserId)("sub-1"));
-    const event = makeSignedUp({ eventId: "01J0000000", userId, confirmedAt: new Date("2026-12-03T00:00:00Z") });
+    const event = makeSignedUp({ userId, confirmedAt: new Date("2026-12-03T00:00:00Z") });
     expect(event).toEqual({
-      eventId: "01J0000000",
       type: "SignedUp",
       occurredAt: "2026-12-03T00:00:00.000Z",
       userId: "sub-1",
-      actor: "user",
+      actor: "auto",
     });
-    expect(signedUpIdempotencyKey(userId)).toBe("signup#sub-1");
+  });
+
+  test("イベントが1つも無ければ書き、あれば破棄する", () => {
+    expect(decideSignedUp({ lastSeq: null })).toBe("record");
+    expect(decideSignedUp({ lastSeq: 1 })).toBe("discard");
   });
 });

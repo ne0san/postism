@@ -108,3 +108,11 @@ export class AuthProviderUnavailableError extends Data.TaggedError("AuthProvider
 export class EventStoreUnavailableError extends Data.TaggedError("EventStoreUnavailableError")<{
   readonly cause: unknown;
 }> {}
+
+/**
+ * @summary イベントの連番の競合エラー
+ * @description
+ * 書こうとした連番のイベントを、先にほかの処理が書いていたときに返す。
+ * 同じユーザーのイベントを同時に書こうとしても、片方だけが通るようにするため。
+ */
+export class EventSequenceConflictError extends Data.TaggedError("EventSequenceConflictError")<{}> {}
